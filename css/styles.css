@@ -2118,3 +2118,10 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Firebase login gate */
+[hidden] { display:none !important; }
+.auth-card { margin: 36px 16px; display:flex; flex-direction:column; gap:16px; }
+.auth-card h1 { color:var(--green-bright); font-size:1.6rem; }
+.auth-card label { display:flex; flex-direction:column; gap:5px; }
+.auth-card code { overflow-wrap:anywhere; color:var(--gold); }
