@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null; }
+  function memberPath() { return /databases/$(database)/documents/members/$(request.auth.uid); }
+  function member() { return signedIn() && exists(memberPath()) && get(memberPath()).data.active == true; }
+  function admin() { return member() && get(memberPath()).data.role == 'admin'; }
+  match /members/{uid} {
+    allow get: if signedIn() && (request.auth.uid == uid || admin());
+    allow list: if admin();
+    allow create, update, delete: if admin();
+  }
+  match /players/{id} {
+    allow read: if member();
+    allow create, update, delete: if admin();
+  }
+  match /games/{id} {
+    allow read: if member();
+    allow create: if member()
+      && request.resource.data.id == id
+      && request.resource.data.createdBy == request.auth.uid
+      && request.resource.data.status == 'completed'
+      && request.resource.data.players is list
+      && request.resource.data.players.size() >= 1
+      && request.resource.data.players.size() <= 10
+      && request.resource.data.scores is map;
+    allow update, delete: if admin();
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}
