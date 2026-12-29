@@ -1,0 +1,11 @@
+{
+  "name": "soper-dart-comp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Soper Dart Comp — Family Around the World darts championship web app (GitHub Pages compatible).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  }
+}

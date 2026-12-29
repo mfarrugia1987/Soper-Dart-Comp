@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Soper Dart Comp — Family Around the World Scorer</title>
+    <meta
+      name="description"
+      content="Soper Dart Comp is a mobile-friendly family Around the World darts championship scorer, leaderboard, and game history app."
+    />
+    <meta name="theme-color" content="#0c1210" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Soper Dart Comp" />
+    <link rel="icon" type="image/png" href="./assets/icon-192.png" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header id="app-header" class="app-header" aria-label="Application header"></header>
+
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+
+      <nav id="bottom-nav" class="bottom-nav" aria-label="Main navigation"></nav>
+    </div>
+
+    <div id="modal-root" class="modal-root" aria-live="polite"></div>
+    <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+
+    <noscript>
+      <div class="noscript-banner">
+        Soper Dart Comp requires JavaScript enabled in your browser to keep score.
+      </div>
+    </noscript>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

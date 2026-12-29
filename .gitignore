@@ -1,0 +1,15 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+.env
+.env.*
+
+# Optional local dependencies (none required for Stage 1)
+node_modules/
