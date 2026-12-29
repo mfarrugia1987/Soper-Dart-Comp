@@ -47,12 +47,16 @@ import {
   savePreferences
 } from './storage.js';
 import { ICONS, escapeHtml, formatAvg, formatDateTime, renderAvatar, showToast } from './ui.js';
+import { subscribeCollection, savePlayer, deletePlayer, saveCompletedGame, deleteCompletedGame } from './firebase.js';
+const isAdmin = () => window.soperMember?.role === 'admin';
+const currentUid = () => window.soperMember?.uid;
+
 
 // Application State
 const state = {
   screen: 'home', // 'home' | 'play' | 'players' | 'leaderboard' | 'history'
-  players: loadPlayers(),
-  history: loadHistory(),
+  players: [],
+  history: [],
   activeGame: loadActiveGame(),
   prefs: loadPreferences(),
   // Game Setup state (selected player IDs in playing order)
@@ -68,7 +72,7 @@ const state = {
 
 // If there is an active game saved as completed on reload, treat cleanly
 if (state.activeGame && state.activeGame.status === 'completed') {
-  ensureGameRecordedInHistory(state.activeGame);
+  state.activeGame = null; clearActiveGame();
 }
 
 // Keep DOM references
@@ -78,11 +82,11 @@ const navEl = document.getElementById('bottom-nav');
 const modalRootEl = document.getElementById('modal-root');
 
 function persistPlayers() {
-  savePlayers(state.players);
+  // Cloud players are written individually by the action that changed them.
 }
 
 function persistHistory() {
-  saveHistory(state.history);
+  // History comes from Firestore snapshots, not a shared array overwrite.
 }
 
 function persistActiveGame() {
@@ -102,14 +106,16 @@ function ensureGameRecordedInHistory(game) {
   } else {
     state.history[idx] = snapshot;
   }
-  persistHistory();
+  // Preserve a local backup while the remote save completes.
+  saveHistory(state.history);
+  saveCompletedGame(snapshot).catch(err => showToast('Cloud save failed: '+err.message,'danger',6000));
 }
 
 function removeGameFromHistory(gameId) {
   const before = state.history.length;
   state.history = state.history.filter((g) => g.id !== gameId);
   if (state.history.length !== before) {
-    persistHistory();
+    if (isAdmin()) deleteCompletedGame(gameId).catch(err=>showToast('Delete failed: '+err.message,'danger',5000));
   }
 }
 
@@ -183,7 +189,7 @@ function renderHeader() {
         ${ICONS.close}
       </button>
     `;
-  } else if (state.screen === 'players') {
+  } else if (state.screen === 'players' && isAdmin()) {
     rightActions = `
       <button type="button" class="btn btn-primary btn-sm" id="hdr-add-player-btn">
         ${ICONS.plus}<span>Add</span>
@@ -354,7 +360,7 @@ function renderHomeScreen() {
     ${
       !state.storageOk
         ? `<div class="storage-note">${ICONS.info}<span>Browser storage is unavailable right now. Keep this tab open while playing so your scores stay visible.</span></div>`
-        : `<div class="storage-note">${ICONS.info}<span>Scores are saved locally on this device for now. Cloud sync with Firebase will be connected in Stage 2.</span></div>`
+        : `<div class="storage-note">${ICONS.info}<span>Completed games sync to the family leaderboard. Unfinished games stay on this device.</span></div>`
     }
   `;
 }
@@ -434,7 +440,7 @@ function renderSetupScreen() {
         <h2 class="section-title">Quick Add Player</h2>
         <span class="section-meta">${state.players.length} saved</span>
       </div>
-      <form id="setup-quick-add-form" class="stack-sm" novalidate>
+      <form id="setup-quick-add-form" class="stack-sm" novalidate ${isAdmin()?'':'hidden'}>
         <div class="inline-add-row">
           <input
             type="text"
@@ -713,7 +719,7 @@ function renderGameCompleteScreen() {
           ${ICONS.home}<span>Home</span>
         </button>
       </div>
-      <div class="btn-row">
+      <div class="btn-row" hidden>
         <button type="button" class="btn btn-ghost btn-sm" id="complete-edit-btn">
           ${ICONS.edit}<span>Edit Scores</span>
         </button>
@@ -779,7 +785,7 @@ function renderPlayersScreen() {
         <span class="section-meta">${state.players.length} total</span>
       </div>
 
-      <button type="button" class="btn btn-primary btn-block" id="players-create-btn">
+      <button type="button" class="btn btn-primary btn-block" id="players-create-btn" ${isAdmin()?'':'hidden'}>
         ${ICONS.plus}<span>Create New Player</span>
       </button>
 
@@ -820,7 +826,7 @@ function renderPlayersScreen() {
                         </div>
                         <div class="player-card-stats tabular">${statsText}</div>
                       </div>
-                      <div class="player-card-actions">
+                      <div class="player-card-actions" ${isAdmin()?'':'hidden'}>
                         <button type="button" class="icon-btn icon-btn-sm" data-edit-player="${escapeHtml(p.id)}" aria-label="Edit ${escapeHtml(p.name)}">
                           ${ICONS.edit}
                         </button>
@@ -934,7 +940,7 @@ function renderLeaderboardScreen() {
         .join('')}
     </section>
 
-    <p class="text-sm text-muted text-center">Based on ${board.totalGames} completed game${board.totalGames === 1 ? '' : 's'} stored on this device.</p>
+    <p class="text-sm text-muted text-center">Based on ${board.totalGames} completed game${board.totalGames === 1 ? '' : 's'} shared by approved family members.</p>
   `;
 }
 
@@ -949,7 +955,7 @@ function renderHistoryScreen() {
         <h2 class="section-title" style="font-size:1rem;">Device Storage & Backup</h2>
       </div>
       <p class="text-sm text-secondary">
-        Data is temporarily saved in this browser's local storage until Firebase is connected. You can save or restore a free backup file anytime.
+        Completed games are shared in Firebase. Unfinished games and preferences are saved on this device. Backup export is a local safety copy.
       </p>
       <div class="btn-row">
         <button type="button" class="btn btn-secondary btn-sm" id="backup-export-btn">
@@ -999,7 +1005,7 @@ function renderHistoryScreen() {
                     ${escapeHtml(formatDateTime(game.completedAt || game.updatedAt))} · ${game.players.length} player${game.players.length === 1 ? '' : 's'}
                   </div>
                 </div>
-                <button type="button" class="icon-btn icon-btn-sm icon-btn-danger" data-delete-game="${escapeHtml(game.id)}" aria-label="Delete game">
+                <button type="button" class="icon-btn icon-btn-sm icon-btn-danger" ${isAdmin()?'':'hidden'} data-delete-game="${escapeHtml(game.id)}" aria-label="Delete game">
                   ${ICONS.trash}
                 </button>
               </div>
@@ -1392,7 +1398,7 @@ function handleScoreDart(value) {
 
   if (state.activeGame.status === 'completed') {
     ensureGameRecordedInHistory(state.activeGame);
-    showToast('Game complete! Saved to History.', 'gold', 3200);
+    showToast('Game complete! Sending result to cloud...', 'gold', 3200);
   } else {
     const nextTurn = getCurrentTurn(state.activeGame);
     if (nextTurn.roundIndex > prevTurn.roundIndex) {
@@ -1412,7 +1418,7 @@ function handleScoreQuick(value) {
 
   if (state.activeGame.status === 'completed') {
     ensureGameRecordedInHistory(state.activeGame);
-    showToast('Game complete! Saved to History.', 'gold', 3200);
+    showToast('Game complete! Sending result to cloud...', 'gold', 3200);
   } else {
     const nextTurn = getCurrentTurn(state.activeGame);
     if (nextTurn.roundIndex > prevTurn.roundIndex) {
@@ -1526,6 +1532,7 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (btn.id === 'hdr-add-player-btn' || btn.id === 'players-create-btn') {
+    if (!isAdmin()) { showToast('Only Mark can manage players.','danger'); return; }
     openPlayerModal();
     return;
   }
@@ -1648,10 +1655,12 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (btn.id === 'score-undo-btn' || btn.id === 'complete-undo-btn') {
+    if (state.activeGame?.status === 'completed') return;
     handleUndo();
     return;
   }
   if (btn.id === 'score-edit-btn' || btn.id === 'complete-edit-btn') {
+    if (state.activeGame?.status === 'completed') return;
     openEditScoresModal();
     return;
   }
@@ -1677,11 +1686,13 @@ document.addEventListener('click', (event) => {
 
   // Players screen actions
   if (btn.hasAttribute('data-edit-player')) {
+    if (!isAdmin()) return;
     const player = getPlayerById(btn.dataset.editPlayer);
     if (player) openPlayerModal(player);
     return;
   }
   if (btn.hasAttribute('data-delete-player')) {
+    if (!isAdmin()) return;
     const player = getPlayerById(btn.dataset.deletePlayer);
     if (!player) return;
     openModal({
@@ -1693,7 +1704,7 @@ document.addEventListener('click', (event) => {
       onConfirm: () => {
         state.players = state.players.filter((p) => p.id !== player.id);
         state.setupOrderIds = state.setupOrderIds.filter((id) => id !== player.id);
-        persistPlayers();
+        deletePlayer(player.id).catch(err=>showToast('Player delete failed: '+err.message,'danger',5000));
         showToast(`${player.name} deleted.`);
         render();
       }
@@ -1756,6 +1767,7 @@ document.addEventListener('click', (event) => {
       return;
     }
     if (btn.id === 'edit-target-save-btn') {
+      if (state.activeGame?.status === 'completed') return;
       const { playerId, editingTarget, editMode, editDarts, editQuick } = state.modal;
       const payload =
         editMode === 'quick' ? { mode: 'quick', total: editQuick } : { mode: 'darts', darts: editDarts };
@@ -1789,6 +1801,7 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (btn.hasAttribute('data-delete-game')) {
+    if (!isAdmin()) return;
     const gid = btn.dataset.deleteGame;
     openModal({
       type: 'confirm',
@@ -1813,6 +1826,7 @@ document.addEventListener('click', (event) => {
     return;
   }
   if (btn.id === 'backup-import-btn') {
+    showToast('Import is disabled in cloud mode to protect shared results.','danger'); return;
     document.getElementById('backup-file-input')?.click();
   }
 });
@@ -1820,6 +1834,7 @@ document.addEventListener('click', (event) => {
 // Form Submissions
 document.addEventListener('submit', (event) => {
   if (event.target.id === 'setup-quick-add-form') {
+    if (!isAdmin()) { event.preventDefault(); showToast('Ask Mark to add a player.','danger'); return; }
     event.preventDefault();
     const input = document.getElementById('setup-new-player-input');
     const name = input ? input.value : '';
@@ -1831,8 +1846,9 @@ document.addEventListener('submit', (event) => {
       document.getElementById('setup-new-player-input')?.focus();
       return;
     }
+    if (!isAdmin()) { showToast('Only Mark can add players.','danger'); return; }
     state.players.push(result.player);
-    persistPlayers();
+    savePlayer(result.player).catch(err=>showToast('Player save failed: '+err.message,'danger',5000));
     if (state.setupOrderIds.length < MAX_PLAYERS) {
       state.setupOrderIds.push(result.player.id);
     }
@@ -1844,6 +1860,7 @@ document.addEventListener('submit', (event) => {
   }
 
   if (event.target.id === 'modal-player-form' && state.modal?.type === 'player_form') {
+    if (!isAdmin()) { event.preventDefault(); return; }
     event.preventDefault();
     const name = document.getElementById('modal-player-name')?.value || '';
     const nickname = (document.getElementById('modal-player-nick')?.value || '').trim().slice(0, 20);
@@ -1867,14 +1884,14 @@ document.addEventListener('submit', (event) => {
           nickname,
           color
         };
-        persistPlayers();
+        savePlayer(state.players[idx]).catch(err=>showToast('Player update failed: '+err.message,'danger',5000));
         showToast(`Updated ${check.name}.`);
       }
     } else {
       const created = createPlayerProfile({ name: check.name, nickname, color }, state.players);
       if (created.ok) {
         state.players.push(created.player);
-        persistPlayers();
+        savePlayer(created.player).catch(err=>showToast('Player save failed: '+err.message,'danger',5000));
         showToast(`Created ${created.player.name}.`);
       }
     }
@@ -1933,5 +1950,9 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+// Shared data subscriptions. Changes on Dad's phone appear on Mark's phone.
+const cloudError = err => showToast('Cloud connection: '+err.message, 'danger', 6000);
+subscribeCollection('players', rows => { state.players=rows; pruneSetupSelection(); render(); }, cloudError);
+subscribeCollection('games', rows => { state.history=rows.filter(g=>g.status==='completed').sort((a,b)=>String(b.completedAt).localeCompare(String(a.completedAt))); render(); }, cloudError);
 // Initial render
 render();
